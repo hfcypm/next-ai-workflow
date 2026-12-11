@@ -5,7 +5,7 @@ import path from 'node:path';
 export const runtime = 'nodejs';
 
 const IGNORED_DIRECTORIES = new Set([
-  '.git', '.next', 'node_modules', '.idea', '.vscode', 'vendor', 'build', 'dist', 'target', 'out', 'coverage', '.gradle',
+  '.git', '.next', 'node_modules', '.idea', '.vscode', 'vendor', 'build', 'dist', 'target', 'out', 'coverage', '.gradle', 'secrets', 'secret', 'keystore', 'keystores', 'certificates',
 ]);
 const SENSITIVE_FILE = /^(?:\.env(?:\..*)?|.*\.(?:pem|key|p12|pfx|keystore|jks|secret))$/i;
 const KEY_FILES = /(^|\/)(README(?:\.[^/]*)?|package\.json|tsconfig\.json|pom\.xml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|gradle\.properties|AndroidManifest\.xml|requirements\.txt|pyproject\.toml|go\.mod|Cargo\.toml|pubspec\.yaml|composer\.json|\.csproj|\.sln)$/i;

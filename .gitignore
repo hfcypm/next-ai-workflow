@@ -22,6 +22,9 @@ npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 
+# Generated agent guidance
+/AGENTS.md
+
 # OS/editor
 .DS_Store
 .idea/
