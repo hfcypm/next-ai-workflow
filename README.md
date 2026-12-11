@@ -18,7 +18,7 @@
 ## 本地启动
 
 ```bash
-npm install
+npm ci
 npm run dev
 ```
 
@@ -45,6 +45,16 @@ OPENAI_MODEL=gpt-4o-mini
 ## GitHub 仓库测试
 
 主页面的「测试工作流」标签支持输入 GitHub HTTPS/SSH 地址。默认关闭；复制 `.env.example` 为 `.env.local` 并设置 `ENABLE_GITHUB_REPOSITORY_SCAN=true` 后才启用。公开仓库可直接只读检查；私有仓库需在服务端配置最小权限的只读 `GITHUB_TOKEN`。扫描不会执行仓库脚本，且会排除密钥/证书/签名文件，并脱敏常见凭据赋值。应用到当前工作流后，安全摘要会作为「项目理解」阶段的背景。无账号系统时，只应在可信用户环境启用。
+
+## 测试与验证
+
+```bash
+npm test
+npm run typecheck
+npm run build
+```
+
+`npm test` 使用 Vitest + Testing Library，覆盖四阶段确认/自动保存、GitHub 测试标签到项目理解阶段的交接，以及本地/远程扫描的安全边界。完整手工步骤见 [`docs/TEST_CASES.md`](docs/TEST_CASES.md)，使用说明见 [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)。
 
 ## 当前版本边界
 
