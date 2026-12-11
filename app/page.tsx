@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import RepositoryTestPanel, { type RepositoryInspection } from './components/repository-test-panel';
 
 type Stage = {
   id: string;
@@ -13,7 +14,7 @@ type Stage = {
 };
 
 type StageState = { input: string; markdown: string; approved: boolean };
-type SavedState = { id: string; projectName: string; current: number; repositoryPath: string; repoSummary: string; stages: Record<string, StageState> };
+type SavedState = { id: string; projectName: string; current: number; repositoryPath: string; repositoryUrl: string; repoSummary: string; stages: Record<string, StageState> };
 type WorkspaceBackup = { format: 'flowforge-backup'; version: 1; activeId: string; workflows: SavedState[] };
 
 const stages: Stage[] = [
@@ -31,7 +32,7 @@ const stages: Stage[] = [
   },
   {
     id: 'codebase', number: '03', title: '项目理解', short: '梳理技术方案',
-    description: '填写服务端可访问的本地项目路径，扫描目录结构和关键项目说明文件。',
+    description: '通过本地路径或 GitHub 仓库读取项目结构与关键文件。',
     placeholder: '补充项目目标、技术约定，或希望 AI 重点关注的内容……',
     prompt: '请结合用户背景和自动扫描到的目录树、项目说明及构建配置，生成项目理解文档。整理技术栈、系统结构、模块职责、主要数据流、关键接口、编码约定、可能影响范围和待进一步核实的问题。自动扫描信息可能不完整；明确区分已知事实与推测，不要声称读取过未提供的文件。',
   },
@@ -46,8 +47,8 @@ const stages: Stage[] = [
 const STORAGE_KEY = 'flowforge-workspaces-v2';
 const LEGACY_STORAGE_KEY = 'flowforge-workflow-v1';
 const emptyStates = (): Record<string, StageState> => Object.fromEntries(stages.map((stage) => [stage.id, { input: '', markdown: '', approved: false }]));
-const makeWorkflow = (projectName = '新建工作流'): SavedState => ({ id: crypto.randomUUID(), projectName, current: 0, repositoryPath: '', repoSummary: '', stages: emptyStates() });
-const initialState: SavedState = { id: 'default', projectName: '新建工作流', current: 0, repositoryPath: '', repoSummary: '', stages: emptyStates() };
+const makeWorkflow = (projectName = '新建工作流'): SavedState => ({ id: crypto.randomUUID(), projectName, current: 0, repositoryPath: '', repositoryUrl: '', repoSummary: '', stages: emptyStates() });
+const initialState: SavedState = { id: 'default', projectName: '新建工作流', current: 0, repositoryPath: '', repositoryUrl: '', repoSummary: '', stages: emptyStates() };
 
 function normalizeWorkflow(value: unknown, index: number): SavedState | null {
   if (!value || typeof value !== 'object') return null;
@@ -68,13 +69,15 @@ function normalizeWorkflow(value: unknown, index: number): SavedState | null {
     projectName: typeof candidate.projectName === 'string' && candidate.projectName.trim() ? candidate.projectName.trim().slice(0, 100) : `导入工作流 ${index + 1}`,
     current: Number.isInteger(candidate.current) ? Math.min(Math.max(candidate.current as number, 0), stages.length - 1) : 0,
     repositoryPath: typeof candidate.repositoryPath === 'string' ? candidate.repositoryPath.slice(0, 1000) : '',
+    repositoryUrl: typeof candidate.repositoryUrl === 'string' ? candidate.repositoryUrl.slice(0, 500) : '',
     repoSummary: typeof candidate.repoSummary === 'string' ? candidate.repoSummary.slice(0, 25_000) : '',
     stages: normalizedStages,
   };
 }
 
 function makeDemoMarkdown(stage: Stage, input: string) {
-  const excerpt = input.trim() || '尚未提供额外背景。';
+  const source = input.trim() || '尚未提供额外背景。';
+  const excerpt = source.length > 2500 ? `${source.slice(0, 2500)}\n\n（演示模式仅展示输入摘要片段；配置真实模型后可生成完整分析。）` : source;
   return `# ${stage.title}文档\n\n> 草稿 · 请检查并补充后再确认进入下一步。\n\n## 本阶段目标\n${stage.description}\n\n## 输入摘要\n${excerpt}\n\n## 初步结论\n- 已基于当前输入创建评审草稿。\n- 需要团队结合实际业务和项目约束复核本文件。\n\n## 建议检查项\n- [ ] 目标和范围是否准确\n- [ ] 是否遗漏关键场景或约束\n- [ ] 是否存在需要产品、设计或研发确认的问题\n\n## 待确认问题\n- 请补充当前输入中未明确的细节。\n\n## 下一步\n审阅并编辑本文档，确认后再进入「${stages[Math.min(stages.findIndex((item) => item.id === stage.id) + 1, stages.length - 1)].title}」。\n`;
 }
 
@@ -88,6 +91,7 @@ export default function Home() {
   const [notice, setNotice] = useState('');
   const [mode, setMode] = useState<'demo' | 'live'>('demo');
   const [tab, setTab] = useState<'write' | 'preview'>('write');
+  const [mainTab, setMainTab] = useState<'workflow' | 'test'>('workflow');
   const importInput = useRef<HTMLInputElement>(null);
   const saved = workflows.find((workflow) => workflow.id === activeId) || workflows[0] || initialState;
 
@@ -205,7 +209,7 @@ export default function Home() {
       const data = await response.json() as { error?: string; summary?: string; fileCount?: number; truncated?: boolean; projectPath?: string };
       if (!response.ok) throw new Error(data.error || '项目扫描失败。');
       if (!data.summary) throw new Error('扫描结果为空，请检查路径。');
-      updateWorkflow((previous) => ({ ...previous, repositoryPath, repoSummary: data.summary || '' }));
+      updateWorkflow((previous) => ({ ...previous, repositoryPath, repositoryUrl: '', repoSummary: data.summary || '' }));
       setNotice(`已扫描 ${data.fileCount || 0} 个文件${data.truncated ? '（达到扫描上限，结果不完整）' : ''}，结果已附加到项目理解阶段。`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : '项目扫描失败，请检查路径和权限。');
@@ -285,6 +289,19 @@ export default function Home() {
     setNotice('当前工作流已重置。');
   }
 
+  function applyRepository(repository: RepositoryInspection) {
+    updateWorkflow((previous) => ({
+      ...previous,
+      projectName: previous.projectName === '新建工作流' ? repository.fullName : previous.projectName,
+      current: stages.findIndex((stage) => stage.id === 'codebase'),
+      repositoryPath: '',
+      repositoryUrl: repository.repositoryUrl,
+      repoSummary: repository.summary,
+    }));
+    setMainTab('workflow');
+    setNotice(`已关联 ${repository.fullName}，仓库摘要已带入项目理解阶段。`);
+  }
+
   return (
     <main className="app-shell">
       <aside className="sidebar">
@@ -302,7 +319,7 @@ export default function Home() {
         <nav className="step-nav" aria-label="工作流步骤">
           {stages.map((stage, index) => {
             const state = saved.stages[stage.id];
-            return <button key={stage.id} className={`nav-step ${index === activeIndex ? 'selected' : ''} ${state?.approved ? 'done' : ''}`} onClick={() => { if (index <= activeIndex || state?.approved) updateWorkflow((value) => ({ ...value, current: index })); }}>
+            return <button key={stage.id} className={`nav-step ${index === activeIndex ? 'selected' : ''} ${state?.approved ? 'done' : ''}`} onClick={() => { if (index <= activeIndex || state?.approved) { updateWorkflow((value) => ({ ...value, current: index })); setMainTab('workflow'); } }}>
               <span className="nav-step-icon">{state?.approved ? '✓' : stage.number}</span><span className="nav-step-copy"><b>{stage.title}</b><small>{stage.short}</small></span>{index === activeIndex && <span className="active-dot" />}
             </button>;
           })}
@@ -314,8 +331,12 @@ export default function Home() {
       </aside>
 
       <section className="main-panel" id="top">
-        <header className="topbar"><div className="breadcrumbs">工作区 <span>/</span> {saved.projectName} <span>/</span> <b>{activeStage.title}</b></div><select className="mobile-project-picker" aria-label="切换工作流" value={activeId} onChange={(event) => { setActiveId(event.target.value); setNotice(''); }}>{workflows.map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.projectName}</option>)}</select><div className="top-actions"><span className={`save-status ${hydrated ? '' : 'muted'}`}><i />{hydrated ? '已自动保存' : '正在载入'}</span><button className="header-action" onClick={exportWorkspace} title="导出全部工作流备份">导出备份</button><button className="header-action" onClick={() => importInput.current?.click()} title="从 JSON 文件恢复工作流">导入备份</button><input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(event) => importWorkspace(event.target.files?.[0])} /><button className="help-button" title="帮助">?</button></div></header>
-        <div className="content-wrap">
+        <header className="topbar"><div className="breadcrumbs">工作区 <span>/</span> {saved.projectName} <span>/</span> <b>{mainTab === 'test' ? '测试工作流' : activeStage.title}</b></div><select className="mobile-project-picker" aria-label="切换工作流" value={activeId} onChange={(event) => { setActiveId(event.target.value); setNotice(''); }}>{workflows.map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.projectName}</option>)}</select><div className="top-actions"><span className={`save-status ${hydrated ? '' : 'muted'}`}><i />{hydrated ? '已自动保存' : '正在载入'}</span><button className="header-action" onClick={exportWorkspace} title="导出全部工作流备份">导出备份</button><button className="header-action" onClick={() => importInput.current?.click()} title="从 JSON 文件恢复工作流">导入备份</button><input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(event) => importWorkspace(event.target.files?.[0])} /><button className="help-button" title="帮助">?</button></div></header>
+        <div className="main-tabbar" role="tablist" aria-label="主页面工作区">
+          <button role="tab" aria-selected={mainTab === 'workflow'} className={mainTab === 'workflow' ? 'active' : ''} onClick={() => setMainTab('workflow')}>研发工作流</button>
+          <button role="tab" aria-selected={mainTab === 'test'} className={mainTab === 'test' ? 'active' : ''} onClick={() => setMainTab('test')}>测试工作流 <span className="tab-tag">仓库接入</span></button>
+        </div>
+        {mainTab === 'workflow' ? <div className="content-wrap">
           <div className="page-heading"><div><div className="eyebrow">AI 产品研发工作流 <span>·</span> 阶段 {activeStage.number}</div><h1>{activeStage.title}</h1><p>{activeStage.description}</p></div><div className="progress-card"><div className="progress-label"><span>整体进度</span><b>{completeCount} <small>/ {stages.length} 阶段</small></b></div><div className="progress-track"><span style={{ width: `${progress}%` }} /></div><div className="progress-foot">{progress === 100 ? '工作流已完成' : '逐步确认，稳步推进'}</div></div></div>
 
           <div className="stepper" aria-label="阶段进度">{stages.map((stage, index) => <div key={stage.id} className={`stepper-item ${index === activeIndex ? 'current' : ''} ${saved.stages[stage.id]?.approved ? 'complete' : ''}`}><div className="stepper-node">{saved.stages[stage.id]?.approved ? '✓' : stage.number}</div><span>{stage.title}</span>{index < stages.length - 1 && <div className="stepper-line" />}</div>)}</div>
@@ -328,8 +349,9 @@ export default function Home() {
               {activeStage.id === 'codebase' && <div className="repository-config">
                 <label className="field-label" htmlFor="repository-path">本地仓库路径</label>
                 <div className="repository-path-row"><input id="repository-path" className="text-input" value={saved.repositoryPath} onChange={(event) => updateWorkflow((value) => ({ ...value, repositoryPath: event.target.value.slice(0, 1000) }))} placeholder="例如：/workspace/my-project 或 ./my-project" /><button className="scan-button" onClick={scanRepository} disabled={scanning}>{scanning ? <><span className="spinner" />扫描中</> : '扫描项目'}</button></div>
-                <div className="repository-help">路径指向运行 Next.js 服务的机器；需启用本地扫描，仅扫描 WORKSPACE_ROOT 目录，不读取密钥文件。</div>
-                {saved.repoSummary && <div className="scan-result"><span>✓</span>已附加项目结构和说明文件，重新扫描可更新结果。</div>}
+                <div className="repository-help">路径指向运行 Next.js 服务的机器；需启用本地扫描，仅扫描 WORKSPACE_ROOT 目录，不读取密钥文件。远程 GitHub 仓库请使用上方「测试工作流」标签。</div>
+                {saved.repositoryUrl && <div className="scan-result"><span>✓</span>GitHub 仓库已连接：<a href={saved.repositoryUrl} target="_blank" rel="noreferrer">{saved.repositoryUrl}</a> <button className="inline-link" onClick={() => setMainTab('test')}>管理连接</button></div>}
+                {saved.repoSummary && <div className="repository-help">项目摘要已附加到本阶段；重新连接或扫描可更新。</div>}
               </div>}
               <label className="field-label prompt-label" htmlFor="stage-input">{activeStage.title}背景</label>
               <textarea id="stage-input" className="brief-input" value={activeState.input} onChange={(event) => updateActive({ input: event.target.value })} placeholder={activeStage.placeholder} />
@@ -348,8 +370,8 @@ export default function Home() {
           </div>
 
           <div className="bottom-bar"><div className="bottom-hint"><span>✦</span>{activeState.approved ? '本阶段已确认。可以回看已完成内容。' : '确认前请检查文档内容，确认后将进入下一阶段。'}</div><div className="bottom-buttons"><button className="secondary-button" onClick={downloadMarkdown} disabled={!activeState.markdown}>下载 MD</button>{activeIndex > 0 && <button className="secondary-button" onClick={() => updateWorkflow((value) => ({ ...value, current: activeIndex - 1 }))}>上一步</button>}<button className="continue-button" onClick={() => activeState.markdown.trim() ? setShowConfirm(true) : setNotice('请先生成或填写阶段文档，再确认继续。')} disabled={activeIndex === stages.length - 1 && activeState.approved}>{activeIndex === stages.length - 1 ? (activeState.approved ? '工作流已完成 ✓' : '确认完成') : <>确认并进入下一步 <span>→</span></>}</button></div></div>
-          <div className="roadmap-note"><span>⌁</span><div><b>当前版本说明</b><p>支持多工作流、本地自动保存和 JSON 备份。账号云同步、Figma 与代码仓库连接、自动修改代码将在后续版本逐步接入。</p></div></div>
-        </div>
+          <div className="roadmap-note"><span>⌁</span><div><b>当前版本说明</b><p>支持多工作流、本地自动保存、JSON 备份和 GitHub 只读扫描。账号云同步、Figma 接入与自动修改代码仍待后续开发。</p></div></div>
+        </div> : <RepositoryTestPanel existingUrl={saved.repositoryUrl} existingSummary={saved.repoSummary} onUseRepository={applyRepository} />}
       </section>
 
       {showConfirm && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowConfirm(false); }}><section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><div className="modal-icon">✓</div><button className="modal-close" onClick={() => setShowConfirm(false)} aria-label="关闭">×</button><div className="modal-eyebrow">阶段确认</div><h2 id="confirm-title">确认进入下一步？</h2><p>确认后，<b>{activeStage.title}</b>将标记为已完成。你仍然可以随时返回查看和修改文档。</p><div className="confirm-file"><span>▤</span><div><b>{activeStage.id}.md</b><small>{activeState.markdown.length} 字符 · Markdown 文档</small></div><span className="checkmark">✓</span></div><div className="modal-actions"><button className="secondary-button" onClick={() => setShowConfirm(false)}>再检查一下</button><button className="continue-button" onClick={approveAndContinue}>{activeIndex === stages.length - 1 ? '确认完成' : '确认并继续'} <span>→</span></button></div></section></div>}
