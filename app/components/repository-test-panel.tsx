@@ -11,6 +11,8 @@ export type RepositoryInspection = {
   sensitiveFileCount: number;
   truncated: boolean;
   summary: string;
+  canPush?: boolean;
+  remoteWritesEnabled?: boolean;
 };
 
 type Props = {
@@ -54,7 +56,7 @@ export default function RepositoryTestPanel({ existingUrl, existingSummary, onUs
     <div className="content-wrap test-workflow-wrap">
       <div className="page-heading test-heading">
         <div><div className="eyebrow">工作流验证 <span>·</span> GitHub 公开仓库</div><h1>测试工作流</h1><p>连接示例 Android 项目，验证仓库读取与项目理解流程。</p></div>
-        <div className="test-status-card"><span className="status-orb">⌘</span><div><b>只读连接</b><small>不会向仓库推送或修改文件</small></div></div>
+        <div className="test-status-card"><span className="status-orb">⌘</span><div><b>{inspection?.canPush && inspection.remoteWritesEnabled ? '可推送到新分支' : '默认只读连接'}</b><small>{inspection?.canPush && inspection.remoteWritesEnabled ? '审核确认后创建分支并推送' : '写入需服务器开启并配置写权限 Token'}</small></div></div>
       </div>
 
       <div className="test-grid">
@@ -62,7 +64,7 @@ export default function RepositoryTestPanel({ existingUrl, existingSummary, onUs
           <div className="card-heading"><div className="heading-icon doc-icon">⌘</div><div><h2>连接 GitHub 仓库</h2><p>支持 GitHub HTTPS 和 SSH 仓库地址</p></div><span className="required-pill">测试项目</span></div>
           <label className="field-label" htmlFor="github-repository-url">仓库地址</label>
           <div className="repository-path-row"><input id="github-repository-url" className="text-input" value={repositoryUrl} onChange={(event) => setRepositoryUrl(event.target.value)} placeholder="git@github.com:owner/repository.git" /><button className="scan-button" onClick={testConnection} disabled={loading}>{loading ? <><span className="spinner" />连接中</> : '连接并测试'}</button></div>
-          <div className="repository-help">示例：git@github.com:hfcypm/android-ai-eng-reader.git。公开仓库无需 Token；私有仓库需在服务端设置 GITHUB_TOKEN。SSH 地址会通过 GitHub API 只读访问，不使用服务器 SSH 私钥。</div>
+          <div className="repository-help">示例：git@github.com:hfcypm/android-ai-eng-reader.git。公开仓库可匿名只读扫描；私有仓库需服务端配置 GITHUB_TOKEN。AI 修改会先预览 diff；启用远程写入后仅推送到新分支，不会直接改默认分支。</div>
           {error && <div className="notice" role="status"><span>ⓘ</span>{error}</div>}
           {inspection && <div className="connection-success"><span>✓</span><div><b>仓库读取成功</b><small>{inspection.fileCount} 个文件 · 默认分支 {inspection.defaultBranch}{inspection.truncated ? ' · 目录树部分截取' : ''}</small></div></div>}
           {inspection && inspection.sensitiveFileCount > 0 && <div className="sensitive-warning"><b>安全提醒：发现疑似密钥文件</b><p>目录中有 {inspection.sensitiveFileCount} 个敏感文件路径。文件内容未读取，也不会发送给模型；建议确认是否误提交并轮换相关密钥。</p></div>}
@@ -77,7 +79,7 @@ export default function RepositoryTestPanel({ existingUrl, existingSummary, onUs
             <div><span className={inspection ? 'finished' : 'step-number'}>{inspection ? '✓' : '2'}</span><div><b>安全扫描</b><small>读取目录树和少量关键源文件，跳过密钥</small></div></div>
             <div><span className={inspection ? 'step-number' : 'step-number'}>3</span><div><b>进入项目理解</b><small>将只读摘要带入现有四阶段工作流</small></div></div>
           </div>
-          <div className="security-callout"><b>安全说明</b><p>当前实现限定 github.com，只读取公开仓库或 Token 可访问的仓库。不会执行仓库脚本、下载密钥文件或修改远程内容。</p></div>
+          <div className="security-callout"><b>安全说明</b><p>当前限定 github.com。仓库扫描只读；开启写入后，AI 修改仍需审核，并只会提交到新分支，不会自动合并。推送可能触发仓库 CI/Actions。</p></div>
         </section>
       </div>
 

@@ -81,7 +81,7 @@ export async function POST(request: NextRequest) {
     }
     if (!repositoryResponse.ok) return NextResponse.json({ error: '无法读取 GitHub 仓库信息。' }, { status: 502 });
 
-    const repository = await repositoryResponse.json() as { full_name?: string; private?: boolean; default_branch?: string; html_url?: string };
+    const repository = await repositoryResponse.json() as { full_name?: string; private?: boolean; default_branch?: string; html_url?: string; permissions?: { push?: boolean } };
     const branch = repository.default_branch || 'main';
     const treeUrl = `${api}/git/trees/${encodeURIComponent(branch)}?recursive=1`;
     const treeResponse = await fetch(treeUrl, { headers, signal: AbortSignal.timeout(20_000) });
@@ -131,6 +131,8 @@ export async function POST(request: NextRequest) {
       sensitiveFileCount,
       truncated,
       summary,
+      canPush: Boolean(process.env.GITHUB_TOKEN && repository.permissions?.push),
+      remoteWritesEnabled: process.env.ENABLE_GITHUB_REPOSITORY_WRITES === 'true',
     });
   } catch (error) {
     console.error('GitHub repository inspection failed:', error);
