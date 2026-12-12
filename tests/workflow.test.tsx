@@ -49,13 +49,15 @@ describe('Flowforge end-to-end workflow', () => {
       await user.click(screen.getByRole('button', { name: /生成阶段文档|重新生成文档/ }));
       await screen.findByDisplayValue(new RegExp(`# ${stage.title}文档`));
 
-      const continueLabel = stage.title === '编码计划' ? /确认完成/ : /确认并进入下一步/;
+      const continueLabel = stage.title === '编码计划' ? /确认并进入 AI 编码/ : /确认并进入下一步/;
       await user.click(screen.getByRole('button', { name: continueLabel }));
       expect(screen.getByRole('dialog')).toBeInTheDocument();
       await user.click(screen.getByRole('dialog').querySelector('.modal-actions .continue-button') as HTMLButtonElement);
     }
 
-    expect(screen.getByRole('button', { name: /工作流已完成/ })).toBeDisabled();
+    expect(screen.getByRole('heading', { level: 1, name: 'AI 编码工作台' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /研发工作流/ }));
+    expect(screen.getByRole('button', { name: /打开 AI 编码/ })).toBeInTheDocument();
     await waitFor(() => {
       const backup = JSON.parse(localStorage.getItem('flowforge-workspaces-v2') || '{}');
       expect(backup.workflows[0].stages.requirements.approved).toBe(true);
