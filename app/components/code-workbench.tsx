@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { Card } from '../../components/ui/card';
 
 type ProposedFile = { path: string; content: string; reason?: string };
 type PreviewFile = { path: string; reason: string; isNew: boolean; originalHash: string; diff: string };
@@ -148,7 +149,7 @@ export default function CodeWorkbench({ repositoryPath, repositoryUrl, repositor
       </div>
 
       <div className="coding-layout">
-        <section className="coding-controls card">
+        <Card className="coding-controls card" role="region" aria-label="工作区与修改任务">
           <div className="card-heading"><div className="heading-icon input-icon">⌘</div><div><h2>工作区与修改任务</h2><p>文件路径指向运行 Next.js 的服务器</p></div></div>
           {repositoryUrl && <div className="coding-repo-note"><span>远程仓库只读</span><a href={repositoryUrl} target="_blank" rel="noreferrer">{repositoryUrl}</a><small>请先克隆到当前服务器，再使用本地路径开启文件写入。</small></div>}
           <label className="field-label" htmlFor="coding-path">本地项目路径</label>
@@ -159,22 +160,22 @@ export default function CodeWorkbench({ repositoryPath, repositoryUrl, repositor
           <div className="coding-actions"><button className="primary-button" onClick={startCoding} disabled={streaming || applying}>{streaming ? <><span className="spinner" />AI 正在编码…</> : '开始生成代码'}<span>↗</span></button>{streaming && <button className="secondary-button" onClick={stopCoding}>停止</button>}</div>
           {error && <div className="notice" role="status"><span>ⓘ</span>{error}</div>}
           {applied.length > 0 && <div className="connection-success"><span>✓</span><div><b>本地修改已应用</b><small>{applied.join('、')}</small></div></div>}
-          <div className="privacy-note"><span>⌑</span>DeepSeek 密钥仅在服务端读取。仓库代码会发送到配置的模型服务；请勿对不可信代码库启用写入。</div>
-        </section>
+          <div className="privacy-note"><span>⌑</span>DeepSeek 密钥仅在服务端读取。任务和项目摘要会发送模型服务；本地源码不会自动上传。</div>
+        </Card>
 
-        <section className="coding-stream-card card">
+        <Card className="coding-stream-card card" role="region" aria-label="实时活动与代码输出">
           <div className="document-top"><div className="doc-title"><div className="heading-icon doc-icon">⌁</div><div><h2>实时活动与代码输出</h2><p>{streaming ? '正在接收增量输出' : '生成时在此查看进度和返回内容'}</p></div></div><span className={`streaming-indicator ${streaming ? 'active' : ''}`}><i />{streaming ? 'LIVE' : 'IDLE'}</span></div>
           <div className="activity-list" aria-live="polite">{events.length ? events.map((event, index) => <div className="activity-item" key={`${event}-${index}`}><span className="activity-check">{index === events.length - 1 && streaming ? <i className="pulse-dot" /> : '✓'}</span><span>{event}</span></div>) : <div className="activity-empty">开始生成后，分析阶段与当前操作会显示在这里。这里只展示进度摘要，不展示隐藏推理过程。</div>}</div>
           <div className="stream-output-label"><span>模型增量输出</span><span>{output.length.toLocaleString()} 字符</span></div>
           <pre className="stream-output" aria-label="实时模型输出">{output || '代码文件 JSON 尚未生成。运行后会逐块显示模型输出。'}</pre>
-        </section>
+        </Card>
       </div>
 
-      {preview.length > 0 && <section className="live-diff-section card">
+      {preview.length > 0 && <Card className="live-diff-section card" role="region" aria-label="文件差异预览">
         <div className="document-top diff-header"><div className="doc-title"><div className="heading-icon input-icon">±</div><div><h2>文件差异预览</h2><p>{preview.length} 个文件 · 逐项审核后才会写入</p></div></div><div className="diff-actions"><span className={canApply ? 'write-enabled' : 'write-disabled'}>{canApply ? '本地写入已启用' : '只读预览'}</span><button className="continue-button" onClick={applyReviewedChanges} disabled={!canApply || applying || applied.length > 0}>{applying ? '正在应用…' : applied.length ? '已应用' : '确认应用修改'}</button></div></div>
         {!canApply && <div className="repository-help diff-help">当前只生成差异预览。若在可信的本地开发环境操作，可设置 ENABLE_CODE_WRITES=true 并重启服务后再应用。</div>}
         <div className="diff-files">{preview.map((file) => <article className="diff-file" key={file.path}><div className="diff-file-header"><div><b>{file.path}</b><small>{file.isNew ? '新增文件' : '修改文件'} · {file.reason}</small></div><span>{file.isNew ? 'ADD' : 'EDIT'}</span></div><pre>{file.diff.split('\n').map((line, index) => <span key={`${file.path}-${index}`} className={line.startsWith('+') && !line.startsWith('+++') ? 'diff-add' : line.startsWith('-') && !line.startsWith('---') ? 'diff-remove' : line.startsWith('@@') ? 'diff-hunk' : ''}>{line}{'\n'}</span>)}</pre></article>)}</div>
-      </section>}
+      </Card>}
     </div>
   );
 }
