@@ -22,32 +22,48 @@ afterEach(() => {
 });
 
 describe('streaming code generation API', () => {
-  it('streams status and code deltas without exposing secrets to the client', async () => {
-    vi.stubEnv('DEEPSEEK_API_KEY', 'server-only-test-key');
-    vi.stubEnv('DEEPSEEK_BASE_URL', 'https://api.deepseek.example/v1');
-    const upstreamEvents = [
-      { choices: [{ delta: { content: '{"changes":[' } }] },
-      { choices: [{ delta: { content: '{"path":"src/App.kt","content":"class App"}]}' } }] },
-    ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n';
-    const fetchMock = vi.fn(async () => new Response(upstreamEvents, { status: 200 }));
-    vi.stubGlobal('fetch', fetchMock);
+  it('streams status and code deltas with bounded, redacted local source context', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'flowforge-stream-context-'));
+    try {
+      await mkdirSafe(path.join(root, 'src'));
+      await writeFile(path.join(root, 'src', 'MainActivity.kt'), 'class MainActivity { fun openWorkspace() = true; val apiToken = "local-secret-token" }');
+      await writeFile(path.join(root, '.env'), 'DEEPSEEK_API_KEY=must-not-be-read');
+      vi.stubEnv('WORKSPACE_ROOT', root);
+      vi.stubEnv('ENABLE_LOCAL_REPOSITORY_SCAN', 'true');
+      vi.stubEnv('DEEPSEEK_API_KEY', 'server-only-test-key');
+      vi.stubEnv('DEEPSEEK_BASE_URL', 'https://api.deepseek.example/v1');
+      const upstreamEvents = [
+        { choices: [{ delta: { content: '{"changes":[' } }] },
+        { choices: [{ delta: { content: '{"path":"src/MainActivity.kt","content":"class MainActivity"}]}' } }] },
+      ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n';
+      const fetchMock = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(upstreamEvents, { status: 200 }));
+      vi.stubGlobal('fetch', fetchMock);
 
-    const response = await streamCoding(request('http://localhost/api/coding/stream', {
-      task: 'Add a blank workflow destination.',
-      repositoryPath: '/workspace/sample',
-      repositorySummary: 'Android project summary.',
-      workflowContext: 'Confirmed design: keep navigation consistent.',
-    }));
-    const body = await response.text();
+      const response = await streamCoding(request('http://localhost/api/coding/stream', {
+        task: 'Update src/MainActivity.kt to add a blank workflow destination.',
+        repositoryPath: root,
+        repositorySummary: 'Android project summary.',
+        workflowContext: 'Confirmed design: keep navigation consistent.',
+      }));
+      const body = await response.text();
 
-    expect(response.status).toBe(200);
-    expect(response.headers.get('content-type')).toContain('text/event-stream');
-    expect(body).toContain('正在分析需求');
-    expect(body).toContain('src/App.kt');
-    expect(body).toContain('"type":"done"');
-    expect(body).not.toContain('server-only-test-key');
-    expect(fetchMock).toHaveBeenCalledOnce();
-    expect(JSON.stringify(fetchMock.mock.calls[0])).toContain('Confirmed design: keep navigation consistent.');
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('text/event-stream');
+      expect(body).toContain('已从本地工作区读取 1 个源码文件');
+      expect(body).toContain('src/MainActivity.kt');
+      expect(body).toContain('"type":"done"');
+      expect(body).not.toContain('server-only-test-key');
+      expect(fetchMock).toHaveBeenCalledOnce();
+      const upstreamBody = JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) as { messages: Array<{ content: string }> };
+      const prompt = upstreamBody.messages[1].content;
+      expect(prompt).toContain('fun openWorkspace()');
+      expect(prompt).toContain('[REDACTED]');
+      expect(prompt).not.toContain('local-secret-token');
+      expect(prompt).not.toContain('must-not-be-read');
+      expect(prompt).toContain('Confirmed design: keep navigation consistent.');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it('does not call the model if the server key is missing', async () => {

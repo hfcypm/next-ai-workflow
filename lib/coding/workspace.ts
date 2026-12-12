@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { lstat, readFile, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createTwoFilesPatch } from 'diff';
 
@@ -48,6 +48,96 @@ export async function resolveWorkspace(repositoryPath: string) {
   if (!within(allowedRoot, projectRoot)) throw new WorkspaceError('工作区必须位于 WORKSPACE_ROOT 允许目录内。', 403);
   if (!(await stat(projectRoot)).isDirectory()) throw new WorkspaceError('指定工作区不是目录。');
   return projectRoot;
+}
+
+const SOURCE_EXTENSIONS = new Set([
+  '.c', '.cc', '.cpp', '.cs', '.css', '.dart', '.go', '.gradle', '.h', '.hpp', '.html', '.java', '.js', '.jsx', '.kt', '.kts', '.m', '.mm', '.php', '.py', '.rb', '.rs', '.scss', '.sh', '.sql', '.swift', '.ts', '.tsx', '.vue', '.xml', '.yaml', '.yml',
+]);
+const SOURCE_IGNORED_DIRECTORIES = new Set(Array.from(BLOCKED_PARTS).concat(['.gradle', '.idea', '.vscode', 'coverage', 'pods']));
+const MAX_SOURCE_FILES = 24;
+const MAX_SOURCE_FILE_BYTES = 200_000;
+const MAX_SOURCE_CONTEXT_BYTES = 96_000;
+
+function redactSourceSecrets(source: string) {
+  return source
+    .replace(/(["']?\b[A-Za-z0-9_]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|credential|storePassword|keyPassword)[A-Za-z0-9_]*["']?\s*(?:=|:)\s*)("[^"\n]*"|'[^'\n]*'|[^,\s;)]+)/gi, '$1"[REDACTED]"')
+    .replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]+/gi, '$1[REDACTED]');
+}
+
+function takeUtf8Bytes(value: string, limit: number) {
+  let output = '';
+  let bytes = 0;
+  for (const character of value) {
+    const size = Buffer.byteLength(character, 'utf8');
+    if (bytes + size > limit) break;
+    output += character;
+    bytes += size;
+  }
+  return output;
+}
+
+function sourcePathScore(filePath: string, task: string) {
+  const normalized = filePath.toLowerCase();
+  const request = task.toLowerCase();
+  let score = request.includes(normalized) ? 100 : 0;
+  const segments = normalized.split(/[^a-z0-9]+/).filter((segment) => segment.length > 2);
+  Array.from(new Set(segments)).forEach((segment) => { if (request.includes(segment)) score += 5; });
+  if (['/src/', '/app/', '/lib/', '/components/', '/pages/'].some((part) => `/${normalized}/`.includes(part))) score += 3;
+  if (/(?:test|spec)\.[^.]+$/.test(normalized)) score -= 4;
+  return score;
+}
+
+export async function readWorkspaceSourceContext(repositoryPath: string, task: string) {
+  const projectRoot = await resolveWorkspace(repositoryPath);
+  const candidates: Array<{ path: string; absolute: string; size: number }> = [];
+  let visited = 0;
+  let truncated = false;
+  const walk = async (directory: string, depth: number): Promise<void> => {
+    if (depth > 10 || visited >= 1200) { truncated = true; return; }
+    let entries;
+    try { entries = await readdir(directory, { withFileTypes: true }); } catch { return; }
+    entries.sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (visited >= 1200) { truncated = true; return; }
+      visited += 1;
+      if (entry.isSymbolicLink() || entry.name.startsWith('.') || SENSITIVE_FILE.test(entry.name)) continue;
+      const absolute = path.join(directory, entry.name);
+      const relative = path.relative(projectRoot, absolute).split(path.sep).join('/');
+      if (entry.isDirectory()) {
+        if (SOURCE_IGNORED_DIRECTORIES.has(entry.name.toLowerCase())) continue;
+        await walk(absolute, depth + 1);
+      } else if (entry.isFile() && SOURCE_EXTENSIONS.has(path.extname(entry.name).toLowerCase())) {
+        try {
+          const metadata = await lstat(absolute);
+          if (metadata.isFile() && metadata.size > 0 && metadata.size <= MAX_SOURCE_FILE_BYTES) candidates.push({ path: relative, absolute, size: metadata.size });
+        } catch { /* Skip files removed or changed during the scan. */ }
+      }
+    }
+  };
+  await walk(projectRoot, 0);
+  candidates.sort((a, b) => sourcePathScore(b.path, task) - sourcePathScore(a.path, task) || a.path.localeCompare(b.path));
+
+  const sections: string[] = [];
+  let totalBytes = 0;
+  for (const candidate of candidates) {
+    if (sections.length >= MAX_SOURCE_FILES || totalBytes >= MAX_SOURCE_CONTEXT_BYTES) { truncated = true; break; }
+    try {
+      const metadata = await lstat(candidate.absolute);
+      if (!metadata.isFile() || metadata.isSymbolicLink()) continue;
+      const resolved = await realpath(candidate.absolute);
+      if (!within(projectRoot, resolved)) continue;
+      const raw = await readFile(resolved, 'utf8');
+      if (raw.includes(String.fromCharCode(0))) continue;
+      const redacted = redactSourceSecrets(raw);
+      const remaining = MAX_SOURCE_CONTEXT_BYTES - totalBytes;
+      const content = Buffer.byteLength(redacted, 'utf8') > remaining ? takeUtf8Bytes(redacted, remaining) : redacted;
+      if (!content) { truncated = true; break; }
+      sections.push(`--- FILE: ${candidate.path} ---\n${content}${content.length < redacted.length ? '\n…（内容已截断）' : ''}\n--- END FILE ---`);
+      totalBytes += Buffer.byteLength(content, 'utf8');
+    } catch { /* Skip unreadable or concurrently changed files. */ }
+  }
+
+  return { files: sections.length, truncated, context: sections.join('\n\n') };
 }
 
 async function readCurrentFile(projectRoot: string, filePath: string) {

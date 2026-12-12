@@ -190,7 +190,7 @@ export default function CodeWorkbench({ repositoryPath, repositoryUrl, repositor
           <div className="coding-actions"><button className="primary-button" onClick={() => startCoding()} disabled={streaming || applying}>{streaming ? <><span className="spinner" />AI 正在编码…</> : '开始生成代码'}<span>↗</span></button>{streaming && <button className="secondary-button" onClick={stopCoding}>停止</button>}</div>
           {error && <div className="notice" role="status"><span>ⓘ</span>{error}</div>}
           {applied.length > 0 && (remoteTarget && remotePush ? <div className="connection-success"><span>✓</span><div><b>已推送到新分支 {remotePush.branch}</b><small>{applied.join('、')}</small></div>{remotePush.branchUrl && <a href={remotePush.branchUrl} target="_blank" rel="noreferrer">查看分支</a>}</div> : <div className="connection-success"><span>✓</span><div><b>本地修改已应用</b><small>{applied.join('、')}</small></div></div>)}
-          <div className="privacy-note"><span>⌑</span>DeepSeek 密钥仅在服务端读取。任务和项目摘要会发送模型服务；本地源码不会自动上传。</div>
+          <div className="privacy-note"><span>⌑</span>DeepSeek 密钥仅在服务端读取。本地模式会从允许目录选取至多 24 个源码文件（总上下文不超过 96 KB，跳过敏感路径并遮盖常见凭据）发送到模型；返回的改动先显示实时记录和 diff，审核确认后才写入。</div>
         </Card>
 
         <Card className="coding-stream-card card" role="region" aria-label="实时活动与代码输出">
