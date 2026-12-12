@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import RepositoryTestPanel, { type RepositoryInspection } from './components/repository-test-panel';
 import CodeWorkbench from './components/code-workbench';
+import ThemeToggle from './theme-toggle';
+import { Badge } from '../components/ui/badge';
 
 type Stage = {
   id: string;
@@ -332,11 +334,11 @@ export default function Home() {
       </aside>
 
       <section className="main-panel" id="top">
-        <header className="topbar"><div className="breadcrumbs">工作区 <span>/</span> {saved.projectName} <span>/</span> <b>{mainTab === 'test' ? '测试工作流' : mainTab === 'coding' ? 'AI 编码工作台' : activeStage.title}</b></div><select className="mobile-project-picker" aria-label="切换工作流" value={activeId} onChange={(event) => { setActiveId(event.target.value); setNotice(''); }}>{workflows.map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.projectName}</option>)}</select><div className="top-actions"><span className={`save-status ${hydrated ? '' : 'muted'}`}><i />{hydrated ? '已自动保存' : '正在载入'}</span><button className="header-action" onClick={exportWorkspace} title="导出全部工作流备份">导出备份</button><button className="header-action" onClick={() => importInput.current?.click()} title="从 JSON 文件恢复工作流">导入备份</button><input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(event) => importWorkspace(event.target.files?.[0])} /><button className="help-button" title="帮助">?</button></div></header>
+        <header className="topbar"><div className="breadcrumbs">工作区 <span>/</span> {saved.projectName} <span>/</span> <b>{mainTab === 'test' ? '测试工作流' : mainTab === 'coding' ? 'AI 编码工作台' : activeStage.title}</b></div><select className="mobile-project-picker" aria-label="切换工作流" value={activeId} onChange={(event) => { setActiveId(event.target.value); setNotice(''); }}>{workflows.map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.projectName}</option>)}</select><div className="top-actions"><span className={`save-status ${hydrated ? '' : 'muted'}`}><i />{hydrated ? '已自动保存' : '正在载入'}</span><button className="header-action" onClick={exportWorkspace} title="导出全部工作流备份">导出备份</button><button className="header-action" onClick={() => importInput.current?.click()} title="从 JSON 文件恢复工作流">导入备份</button><input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(event) => importWorkspace(event.target.files?.[0])} /><ThemeToggle /><button className="help-button" title="帮助">?</button></div></header>
         <div className="main-tabbar" role="tablist" aria-label="主页面工作区">
           <button role="tab" aria-selected={mainTab === 'workflow'} className={mainTab === 'workflow' ? 'active' : ''} onClick={() => setMainTab('workflow')}>研发工作流</button>
-          <button role="tab" aria-selected={mainTab === 'test'} className={mainTab === 'test' ? 'active' : ''} onClick={() => setMainTab('test')}>测试工作流 <span className="tab-tag">仓库接入</span></button>
-          <button role="tab" aria-selected={mainTab === 'coding'} className={mainTab === 'coding' ? 'active' : ''} onClick={() => setMainTab('coding')}>AI 编码 <span className="tab-tag">实时差异</span></button>
+          <button role="tab" aria-selected={mainTab === 'test'} className={mainTab === 'test' ? 'active' : ''} onClick={() => setMainTab('test')}>测试工作流 <Badge variant="secondary" className="tab-tag">仓库接入</Badge></button>
+          <button role="tab" aria-selected={mainTab === 'coding'} className={mainTab === 'coding' ? 'active' : ''} onClick={() => setMainTab('coding')}>AI 编码 <Badge variant="secondary" className="tab-tag">实时差异</Badge></button>
         </div>
         {mainTab === 'workflow' ? <div className="content-wrap">
           <div className="page-heading"><div><div className="eyebrow">AI 产品研发工作流 <span>·</span> 阶段 {activeStage.number}</div><h1>{activeStage.title}</h1><p>{activeStage.description}</p></div><div className="progress-card"><div className="progress-label"><span>整体进度</span><b>{completeCount} <small>/ {stages.length} 阶段</small></b></div><div className="progress-track"><span style={{ width: `${progress}%` }} /></div><div className="progress-foot">{progress === 100 ? '工作流已完成' : '逐步确认，稳步推进'}</div></div></div>
@@ -372,7 +374,7 @@ export default function Home() {
           </div>
 
           <div className="bottom-bar"><div className="bottom-hint"><span>✦</span>{activeState.approved ? '本阶段已确认。可以回看已完成内容。' : '确认前请检查文档内容，确认后将进入下一阶段。'}</div><div className="bottom-buttons"><button className="secondary-button" onClick={downloadMarkdown} disabled={!activeState.markdown}>下载 MD</button>{activeIndex > 0 && <button className="secondary-button" onClick={() => updateWorkflow((value) => ({ ...value, current: activeIndex - 1 }))}>上一步</button>}<button className="continue-button" onClick={() => activeState.markdown.trim() ? setShowConfirm(true) : setNotice('请先生成或填写阶段文档，再确认继续。')} disabled={activeIndex === stages.length - 1 && activeState.approved}>{activeIndex === stages.length - 1 ? (activeState.approved ? '工作流已完成 ✓' : '确认完成') : <>确认并进入下一步 <span>→</span></>}</button></div></div>
-          <div className="roadmap-note"><span>⌁</span><div><b>当前版本说明</b><p>支持多工作流、本地自动保存、JSON 备份和 GitHub 只读扫描。账号云同步、Figma 接入与自动修改代码仍待后续开发。</p></div></div>
+          <div className="roadmap-note"><span>⌁</span><div><b>当前版本说明</b><p>支持多工作流、本地自动保存、JSON 备份、GitHub 只读扫描和审核式 AI 编码。账号云同步、Figma 深度接入与自动执行代码仍待后续开发。</p></div></div>
         </div> : mainTab === 'test' ? <RepositoryTestPanel existingUrl={saved.repositoryUrl} existingSummary={saved.repoSummary} onUseRepository={applyRepository} /> : <CodeWorkbench repositoryPath={saved.repositoryPath} repositoryUrl={saved.repositoryUrl} repositorySummary={saved.repoSummary} onRepositoryPathChange={(repositoryPath) => updateWorkflow((previous) => ({ ...previous, repositoryPath }))} />}
       </section>
 
