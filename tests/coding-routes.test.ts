@@ -1,0 +1,130 @@
+// @vitest-environment node
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { NextRequest } from 'next/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { POST as streamCoding } from '../app/api/coding/stream/route';
+import { POST as previewCoding } from '../app/api/coding/preview/route';
+import { POST as applyCoding } from '../app/api/coding/apply/route';
+
+function request(url: string, body: unknown) {
+  return new NextRequest(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+describe('streaming code generation API', () => {
+  it('streams status and code deltas without exposing secrets to the client', async () => {
+    vi.stubEnv('DEEPSEEK_API_KEY', 'server-only-test-key');
+    vi.stubEnv('DEEPSEEK_BASE_URL', 'https://api.deepseek.example/v1');
+    const upstreamEvents = [
+      { choices: [{ delta: { content: '{"changes":[' } }] },
+      { choices: [{ delta: { content: '{"path":"src/App.kt","content":"class App"}]}' } }] },
+    ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join('') + 'data: [DONE]\n\n';
+    const fetchMock = vi.fn(async () => new Response(upstreamEvents, { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const response = await streamCoding(request('http://localhost/api/coding/stream', {
+      task: 'Add a blank workflow destination.',
+      repositoryPath: '/workspace/sample',
+      repositorySummary: 'Android project summary.',
+    }));
+    const body = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/event-stream');
+    expect(body).toContain('正在分析需求');
+    expect(body).toContain('src/App.kt');
+    expect(body).toContain('"type":"done"');
+    expect(body).not.toContain('server-only-test-key');
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('does not call the model if the server key is missing', async () => {
+    vi.stubEnv('DEEPSEEK_API_KEY', '');
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const response = await streamCoding(request('http://localhost/api/coding/stream', {
+      task: 'Add a blank workflow page.', repositoryPath: '.', repositorySummary: 'Project context',
+    }));
+    expect(response.status).toBe(503);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('local code preview and approval-gated write API', () => {
+  it('previews, applies only after opt-in, and rejects a stale preview', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'flowforge-code-test-'));
+    try {
+      await mkdirSafe(path.join(root, 'src'));
+      await writeFile(path.join(root, 'src', 'App.kt'), 'class App {\n  fun old() = true\n}\n');
+      vi.stubEnv('WORKSPACE_ROOT', root);
+      vi.stubEnv('ENABLE_CODE_WRITES', 'false');
+      const changes = [{ path: 'src/App.kt', content: 'class App {\n  fun workflow() = true\n}\n', reason: 'Add workflow entry point' }];
+
+      const previewResponse = await previewCoding(request('http://localhost/api/coding/preview', { repositoryPath: root, changes }));
+      const preview = await previewResponse.json();
+      expect(previewResponse.status).toBe(200);
+      expect(preview.canApply).toBe(false);
+      expect(preview.files[0].diff).toContain('-  fun old()');
+      expect(preview.files[0].diff).toContain('+  fun workflow()');
+
+      const disabledWrite = await applyCoding(request('http://localhost/api/coding/apply', {
+        repositoryPath: root, changes, originalHashes: { 'src/App.kt': preview.files[0].originalHash },
+      }));
+      expect(disabledWrite.status).toBe(403);
+      expect(await readFile(path.join(root, 'src', 'App.kt'), 'utf8')).toContain('fun old()');
+
+      await writeFile(path.join(root, 'src', 'App.kt'), 'class App {\n  fun concurrentlyChanged() = true\n}\n');
+      vi.stubEnv('ENABLE_CODE_WRITES', 'true');
+      const staleWrite = await applyCoding(request('http://localhost/api/coding/apply', {
+        repositoryPath: root, changes, originalHashes: { 'src/App.kt': preview.files[0].originalHash },
+      }));
+      expect(staleWrite.status).toBe(409);
+      expect(await readFile(path.join(root, 'src', 'App.kt'), 'utf8')).toContain('concurrentlyChanged');
+
+      const freshPreviewResponse = await previewCoding(request('http://localhost/api/coding/preview', { repositoryPath: root, changes }));
+      const freshPreview = await freshPreviewResponse.json();
+      const applyResponse = await applyCoding(request('http://localhost/api/coding/apply', {
+        repositoryPath: root,
+        changes,
+        originalHashes: Object.fromEntries(freshPreview.files.map((file: { path: string; originalHash: string }) => [file.path, file.originalHash])),
+      }));
+      expect(applyResponse.status).toBe(200);
+      expect((await applyResponse.json()).applied).toEqual(['src/App.kt']);
+      expect(await readFile(path.join(root, 'src', 'App.kt'), 'utf8')).toContain('fun workflow()');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects traversal and secret-like targets during preview', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'flowforge-code-path-test-'));
+    try {
+      vi.stubEnv('WORKSPACE_ROOT', root);
+      const traversal = await previewCoding(request('http://localhost/api/coding/preview', {
+        repositoryPath: root, changes: [{ path: '../escape.txt', content: 'nope' }],
+      }));
+      expect(traversal.status).toBe(403);
+      const secret = await previewCoding(request('http://localhost/api/coding/preview', {
+        repositoryPath: root, changes: [{ path: '.env', content: 'API_KEY=x' }],
+      }));
+      expect(secret.status).toBe(403);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+async function mkdirSafe(directory: string) {
+  const { mkdir } = await import('node:fs/promises');
+  await mkdir(directory, { recursive: true });
+}
