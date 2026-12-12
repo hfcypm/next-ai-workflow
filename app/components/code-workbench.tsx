@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Card } from '../../components/ui/card';
 
 type ProposedFile = { path: string; content: string; reason?: string };
@@ -13,6 +13,10 @@ type Props = {
   repositoryPath: string;
   repositoryUrl: string;
   repositorySummary: string;
+  workflowContext?: string;
+  initialTask?: string;
+  autoStartToken?: string;
+  onAutoStartConsumed?: () => void;
   onRepositoryPathChange: (value: string) => void;
 };
 
@@ -28,8 +32,8 @@ function parseChanges(output: string): ProposedFile[] {
   });
 }
 
-export default function CodeWorkbench({ repositoryPath, repositoryUrl, repositorySummary, onRepositoryPathChange }: Props) {
-  const [task, setTask] = useState('');
+export default function CodeWorkbench({ repositoryPath, repositoryUrl, repositorySummary, workflowContext = '', initialTask = '', autoStartToken = '', onAutoStartConsumed, onRepositoryPathChange }: Props) {
+  const [task, setTask] = useState(initialTask);
   const [streaming, setStreaming] = useState(false);
   const [applying, setApplying] = useState(false);
   const [output, setOutput] = useState('');
@@ -43,11 +47,13 @@ export default function CodeWorkbench({ repositoryPath, repositoryUrl, repositor
   const [error, setError] = useState('');
   const remoteTarget = Boolean(repositoryUrl.trim() && !repositoryPath.trim());
   const abortRef = useRef<AbortController | null>(null);
+  const autoStartHandled = useRef('');
 
-  async function startCoding() {
+  async function startCoding(taskOverride = task) {
+    const requestTask = taskOverride;
     if (!repositoryPath.trim() && !repositoryUrl.trim()) { setError('请先连接 GitHub 仓库，或填写运行 Next.js 服务的本地项目路径。'); return; }
     if (!repositorySummary.trim()) { setError('先扫描或连接仓库，生成项目理解摘要。'); return; }
-    if (!task.trim()) { setError('请描述本次代码修改需求。'); return; }
+    if (!requestTask.trim()) { setError('请描述本次代码修改需求。'); return; }
 
     const abortController = new AbortController();
     abortRef.current = abortController;
@@ -65,7 +71,7 @@ export default function CodeWorkbench({ repositoryPath, repositoryUrl, repositor
       const response = await fetch('/api/coding/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task, repositoryPath: remoteTarget ? '' : repositoryPath, repositoryUrl: remoteTarget ? repositoryUrl : '', repositorySummary }),
+        body: JSON.stringify({ task: requestTask, repositoryPath: remoteTarget ? '' : repositoryPath, repositoryUrl: remoteTarget ? repositoryUrl : '', repositorySummary, workflowContext }),
         signal: abortController.signal,
       });
       if (!response.ok) throw new Error(((await response.json()) as { error?: string }).error || '代码生成请求失败。');
@@ -157,6 +163,14 @@ export default function CodeWorkbench({ repositoryPath, repositoryUrl, repositor
     }
   }
 
+  useEffect(() => {
+    if (!autoStartToken || autoStartHandled.current === autoStartToken) return;
+    autoStartHandled.current = autoStartToken;
+    setTask(initialTask);
+    void startCoding(initialTask);
+    onAutoStartConsumed?.();
+  }, [autoStartToken]);
+
   return (
     <div className="content-wrap coding-wrap">
       <div className="page-heading coding-heading">
@@ -173,7 +187,7 @@ export default function CodeWorkbench({ repositoryPath, repositoryUrl, repositor
           <div className="repository-help">填写本地路径时只写入 WORKSPACE_ROOT 内的普通文本文件；留空且已连接 GitHub 时，将使用远程新分支预览/推送流程。敏感文件、依赖与构建目录会被拒绝。</div>
           <label className="field-label" htmlFor="coding-task">本次编码需求</label>
           <textarea id="coding-task" className="brief-input coding-task" value={task} onChange={(event) => setTask(event.target.value)} placeholder="例如：在主页面增加“工作流”Tab，并新增一个空状态页面；保持现有导航风格，同时补充对应测试。" />
-          <div className="coding-actions"><button className="primary-button" onClick={startCoding} disabled={streaming || applying}>{streaming ? <><span className="spinner" />AI 正在编码…</> : '开始生成代码'}<span>↗</span></button>{streaming && <button className="secondary-button" onClick={stopCoding}>停止</button>}</div>
+          <div className="coding-actions"><button className="primary-button" onClick={() => startCoding()} disabled={streaming || applying}>{streaming ? <><span className="spinner" />AI 正在编码…</> : '开始生成代码'}<span>↗</span></button>{streaming && <button className="secondary-button" onClick={stopCoding}>停止</button>}</div>
           {error && <div className="notice" role="status"><span>ⓘ</span>{error}</div>}
           {applied.length > 0 && (remoteTarget && remotePush ? <div className="connection-success"><span>✓</span><div><b>已推送到新分支 {remotePush.branch}</b><small>{applied.join('、')}</small></div>{remotePush.branchUrl && <a href={remotePush.branchUrl} target="_blank" rel="noreferrer">查看分支</a>}</div> : <div className="connection-success"><span>✓</span><div><b>本地修改已应用</b><small>{applied.join('、')}</small></div></div>)}
           <div className="privacy-note"><span>⌑</span>DeepSeek 密钥仅在服务端读取。任务和项目摘要会发送模型服务；本地源码不会自动上传。</div>

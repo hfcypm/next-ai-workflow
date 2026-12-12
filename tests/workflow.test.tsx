@@ -56,6 +56,8 @@ describe('Flowforge end-to-end workflow', () => {
     }
 
     expect(screen.getByRole('heading', { level: 1, name: 'AI 编码工作台' })).toBeInTheDocument();
+    expect(screen.getByLabelText('本次编码需求')).toHaveValue('# 编码计划文档\n\n## 验收记录\n- [ ] 已由测试模拟生成');
+    expect(screen.getByRole('status')).toHaveTextContent('请先连接 GitHub 仓库');
     await user.click(screen.getByRole('tab', { name: /研发工作流/ }));
     expect(screen.getByRole('button', { name: /打开 AI 编码/ })).toBeInTheDocument();
     await waitFor(() => {

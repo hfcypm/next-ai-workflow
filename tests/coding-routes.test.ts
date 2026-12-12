@@ -36,6 +36,7 @@ describe('streaming code generation API', () => {
       task: 'Add a blank workflow destination.',
       repositoryPath: '/workspace/sample',
       repositorySummary: 'Android project summary.',
+      workflowContext: 'Confirmed design: keep navigation consistent.',
     }));
     const body = await response.text();
 
@@ -46,6 +47,7 @@ describe('streaming code generation API', () => {
     expect(body).toContain('"type":"done"');
     expect(body).not.toContain('server-only-test-key');
     expect(fetchMock).toHaveBeenCalledOnce();
+    expect(JSON.stringify(fetchMock.mock.calls[0])).toContain('Confirmed design: keep navigation consistent.');
   });
 
   it('does not call the model if the server key is missing', async () => {
