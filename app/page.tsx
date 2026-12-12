@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import RepositoryTestPanel, { type RepositoryInspection } from './components/repository-test-panel';
 import CodeWorkbench from './components/code-workbench';
-import ThemeToggle from './theme-toggle';
+import SettingsPanel from './settings-panel';
 import { Badge } from '../components/ui/badge';
 
 type Stage = {
@@ -334,7 +334,7 @@ export default function Home() {
       </aside>
 
       <section className="main-panel" id="top">
-        <header className="topbar"><div className="breadcrumbs">工作区 <span>/</span> {saved.projectName} <span>/</span> <b>{mainTab === 'test' ? '测试工作流' : mainTab === 'coding' ? 'AI 编码工作台' : activeStage.title}</b></div><select className="mobile-project-picker" aria-label="切换工作流" value={activeId} onChange={(event) => { setActiveId(event.target.value); setNotice(''); }}>{workflows.map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.projectName}</option>)}</select><div className="top-actions"><span className={`save-status ${hydrated ? '' : 'muted'}`}><i />{hydrated ? '已自动保存' : '正在载入'}</span><button className="header-action" onClick={exportWorkspace} title="导出全部工作流备份">导出备份</button><button className="header-action" onClick={() => importInput.current?.click()} title="从 JSON 文件恢复工作流">导入备份</button><input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(event) => importWorkspace(event.target.files?.[0])} /><ThemeToggle /><button className="help-button" title="帮助">?</button></div></header>
+        <header className="topbar"><div className="breadcrumbs">工作区 <span>/</span> {saved.projectName} <span>/</span> <b>{mainTab === 'test' ? '测试工作流' : mainTab === 'coding' ? 'AI 编码工作台' : activeStage.title}</b></div><select className="mobile-project-picker" aria-label="切换工作流" value={activeId} onChange={(event) => { setActiveId(event.target.value); setNotice(''); }}>{workflows.map((workflow) => <option key={workflow.id} value={workflow.id}>{workflow.projectName}</option>)}</select><div className="top-actions"><span className={`save-status ${hydrated ? '' : 'muted'}`}><i />{hydrated ? '已自动保存' : '正在载入'}</span><button className="header-action" onClick={exportWorkspace} title="导出全部工作流备份">导出备份</button><button className="header-action" onClick={() => importInput.current?.click()} title="从 JSON 文件恢复工作流">导入备份</button><input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(event) => importWorkspace(event.target.files?.[0])} /><SettingsPanel /><button className="help-button" title="帮助">?</button></div></header>
         <div className="main-tabbar" role="tablist" aria-label="主页面工作区">
           <button role="tab" aria-selected={mainTab === 'workflow'} className={mainTab === 'workflow' ? 'active' : ''} onClick={() => setMainTab('workflow')}>研发工作流</button>
           <button role="tab" aria-selected={mainTab === 'test'} className={mainTab === 'test' ? 'active' : ''} onClick={() => setMainTab('test')}>测试工作流 <Badge variant="secondary" className="tab-tag">仓库接入</Badge></button>
