@@ -71,7 +71,7 @@ ENABLE_GITHUB_REPOSITORY_WRITES=false
 
 本地写入需 `ENABLE_CODE_WRITES=true`；远程推送需 `ENABLE_GITHUB_REPOSITORY_WRITES=true` 且服务端 `GITHUB_TOKEN` 有目标仓库的 Contents Read/Write 权限。两种模式都要求逐文件 diff 审核和二次确认。远程模式创建 `flowforge/ai-*` 新分支并推送一个提交，不会修改默认分支、自动合并或创建 PR；推送可能触发仓库 CI/Actions。每次最多 10 个文件（单文件 200 KB、总计 500 KB），拒绝路径穿越、符号链接、敏感文件和依赖/构建目录。
 
-当前模型上下文包含用户任务和项目理解摘要，不会自动读取整个工作区源码。请在任务描述中提供必要上下文并移除敏感信息。任务、摘要和相关文本会发送到所配置的模型服务；请确认符合仓库的数据处理要求。详细操作说明见 [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)。
+本地编码时，服务端会在 `WORKSPACE_ROOT` 范围内选取最多 24 个源码文件（总上下文不超过约 96 KB，跳过敏感路径并遮盖常见凭据）供模型参考；不会上传整个工作区。最终计划、任务和源码片段会发送到所配置的模型服务，生成结果先以实时输出和 diff 展示，需人工审核确认后才写入。请确认符合仓库的数据处理要求。详细操作说明见 [`docs/USER_GUIDE.md`](docs/USER_GUIDE.md)。
 
 ## 测试与验证
 
