@@ -4,8 +4,10 @@ import { useRef, useState } from 'react';
 import { Card } from '../../components/ui/card';
 
 type ProposedFile = { path: string; content: string; reason?: string };
-type PreviewFile = { path: string; reason: string; isNew: boolean; originalHash: string; diff: string };
+type PreviewFile = { path: string; reason: string; isNew: boolean; originalHash?: string; diff: string };
 type EventMessage = { type: 'status' | 'delta' | 'done' | 'error'; message?: string; content?: string };
+type RemotePushResult = { branch?: string; branchUrl?: string; commitUrl?: string; applied?: string[] };
+type PreviewResult = { error?: string; files?: PreviewFile[]; canApply?: boolean; baseCommitSha?: string };
 
 type Props = {
   repositoryPath: string;
@@ -36,11 +38,14 @@ export default function CodeWorkbench({ repositoryPath, repositoryUrl, repositor
   const [preview, setPreview] = useState<PreviewFile[]>([]);
   const [canApply, setCanApply] = useState(false);
   const [applied, setApplied] = useState<string[]>([]);
+  const [remoteBaseCommitSha, setRemoteBaseCommitSha] = useState('');
+  const [remotePush, setRemotePush] = useState<RemotePushResult | null>(null);
   const [error, setError] = useState('');
+  const remoteTarget = Boolean(repositoryUrl.trim() && !repositoryPath.trim());
   const abortRef = useRef<AbortController | null>(null);
 
   async function startCoding() {
-    if (!repositoryPath.trim()) { setError('先填写运行 Next.js 服务的本地项目路径；远程 GitHub 仓库目前不能直接写入。'); return; }
+    if (!repositoryPath.trim() && !repositoryUrl.trim()) { setError('请先连接 GitHub 仓库，或填写运行 Next.js 服务的本地项目路径。'); return; }
     if (!repositorySummary.trim()) { setError('先扫描或连接仓库，生成项目理解摘要。'); return; }
     if (!task.trim()) { setError('请描述本次代码修改需求。'); return; }
 
@@ -52,13 +57,15 @@ export default function CodeWorkbench({ repositoryPath, repositoryUrl, repositor
     setChanges([]);
     setPreview([]);
     setApplied([]);
+    setRemotePush(null);
+    setRemoteBaseCommitSha('');
     setError('');
     let completeOutput = '';
     try {
       const response = await fetch('/api/coding/stream', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ task, repositoryPath, repositorySummary }),
+        body: JSON.stringify({ task, repositoryPath: remoteTarget ? '' : repositoryPath, repositoryUrl: remoteTarget ? repositoryUrl : '', repositorySummary }),
         signal: abortController.signal,
       });
       if (!response.ok) throw new Error(((await response.json()) as { error?: string }).error || '代码生成请求失败。');
@@ -99,15 +106,16 @@ export default function CodeWorkbench({ repositoryPath, repositoryUrl, repositor
       setEvents((previous) => [...previous, '正在解析文件列表并计算差异。']);
       const parsedChanges = parseChanges(completeOutput);
       setChanges(parsedChanges);
-      const previewResponse = await fetch('/api/coding/preview', {
+      const previewResponse = await fetch(remoteTarget ? '/api/coding/github/preview' : '/api/coding/preview', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ repositoryPath, changes: parsedChanges }),
+        body: JSON.stringify(remoteTarget ? { repositoryUrl, changes: parsedChanges } : { repositoryPath, changes: parsedChanges }),
       });
-      const previewData = await previewResponse.json() as { error?: string; files?: PreviewFile[]; canApply?: boolean };
+      const previewData = await previewResponse.json() as PreviewResult;
       if (!previewResponse.ok) throw new Error(previewData.error || '无法创建安全差异预览。');
       setPreview(previewData.files || []);
       setCanApply(Boolean(previewData.canApply));
-      setEvents((previous) => [...previous, `差异预览完成：${previewData.files?.length || 0} 个文件。请逐项审核后再应用。`]);
+      setRemoteBaseCommitSha(previewData.baseCommitSha || '');
+      setEvents((previous) => [...previous, `差异预览完成：${previewData.files?.length || 0} 个文件。请逐项审核后再${remoteTarget ? '推送到新分支' : '应用'}。`]);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '代码生成失败。');
     } finally {
@@ -121,19 +129,27 @@ export default function CodeWorkbench({ repositoryPath, repositoryUrl, repositor
   }
 
   async function applyReviewedChanges() {
-    if (!canApply || !preview.length || !window.confirm(`确认将 ${preview.length} 个文件写入本地工作区？此操作不会提交或推送 Git。`)) return;
+    const confirmMessage = remoteTarget
+      ? `确认将 ${preview.length} 个文件提交并推送到 GitHub 新分支？不会修改默认分支或自动合并；推送可能触发 CI/Actions。`
+      : `确认将 ${preview.length} 个文件写入本地工作区？此操作不会提交或推送 Git。`;
+    if (!canApply || !preview.length || !window.confirm(confirmMessage)) return;
     setApplying(true);
     setError('');
     try {
       const originalHashes = Object.fromEntries(preview.map((file) => [file.path, file.originalHash]));
-      const response = await fetch('/api/coding/apply', {
+      const response = await fetch(remoteTarget ? '/api/coding/github/apply' : '/api/coding/apply', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ repositoryPath, changes, originalHashes }),
+        body: JSON.stringify(remoteTarget
+          ? { repositoryUrl, baseCommitSha: remoteBaseCommitSha, changes }
+          : { repositoryPath, changes, originalHashes }),
       });
-      const result = await response.json() as { error?: string; applied?: string[] };
-      if (!response.ok) throw new Error(result.error || '应用修改失败。');
+      const result = await response.json() as { error?: string; applied?: string[]; branch?: string; branchUrl?: string; commitUrl?: string };
+      if (!response.ok) throw new Error(result.error || (remoteTarget ? '推送新分支失败。' : '应用修改失败。'));
       setApplied(result.applied || []);
-      setEvents((previous) => [...previous, `已应用 ${result.applied?.length || 0} 个文件。请运行测试并自行检查 Git diff。`]);
+      if (remoteTarget) setRemotePush(result);
+      setEvents((previous) => [...previous, remoteTarget
+        ? `已推送 ${result.applied?.length || 0} 个文件到分支 ${result.branch || ''}。请检查 GitHub 分支并自行创建 Pull Request。`
+        : `已应用 ${result.applied?.length || 0} 个文件。请运行测试并自行检查 Git diff。`]);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : '应用修改失败。');
     } finally {
@@ -145,21 +161,21 @@ export default function CodeWorkbench({ repositoryPath, repositoryUrl, repositor
     <div className="content-wrap coding-wrap">
       <div className="page-heading coding-heading">
         <div><div className="eyebrow">AI 辅助开发 <span>·</span> 流式生成与人工审核</div><h1>AI 编码工作台</h1><p>实时查看模型输出，先预览文件差异，再由你确认是否写入本地工作区。</p></div>
-        <div className="coding-safety"><span>⌑</span><div><b>默认不自动提交</b><small>本地写入需显式启用并确认</small></div></div>
+        <div className="coding-safety"><span>⌑</span><div><b>默认不自动提交</b><small>{remoteTarget ? '审核后推送独立分支，不自动合并' : '本地写入需显式启用并确认'}</small></div></div>
       </div>
 
       <div className="coding-layout">
         <Card className="coding-controls card" role="region" aria-label="工作区与修改任务">
           <div className="card-heading"><div className="heading-icon input-icon">⌘</div><div><h2>工作区与修改任务</h2><p>文件路径指向运行 Next.js 的服务器</p></div></div>
-          {repositoryUrl && <div className="coding-repo-note"><span>远程仓库只读</span><a href={repositoryUrl} target="_blank" rel="noreferrer">{repositoryUrl}</a><small>请先克隆到当前服务器，再使用本地路径开启文件写入。</small></div>}
-          <label className="field-label" htmlFor="coding-path">本地项目路径</label>
+          {repositoryUrl && <div className="coding-repo-note"><span>{remoteTarget ? 'GitHub 远程目标' : 'GitHub 仓库已连接'}</span><a href={repositoryUrl} target="_blank" rel="noreferrer">{repositoryUrl}</a><small>{remoteTarget ? '留空本地路径将预览并按需推送到新分支；不会直接更新默认分支。' : '当前填写了本地路径，修改将应用到服务器本地工作区。'}</small></div>}
+          <label className="field-label" htmlFor="coding-path">本地项目路径（留空使用 GitHub 目标）</label>
           <input id="coding-path" className="text-input" value={repositoryPath} onChange={(event) => onRepositoryPathChange(event.target.value)} placeholder="例如：./android-ai-eng-reader" />
-          <div className="repository-help">只能写入 WORKSPACE_ROOT 内的普通文本文件；密钥、签名、依赖和构建目录会被拒绝。</div>
+          <div className="repository-help">填写本地路径时只写入 WORKSPACE_ROOT 内的普通文本文件；留空且已连接 GitHub 时，将使用远程新分支预览/推送流程。敏感文件、依赖与构建目录会被拒绝。</div>
           <label className="field-label" htmlFor="coding-task">本次编码需求</label>
           <textarea id="coding-task" className="brief-input coding-task" value={task} onChange={(event) => setTask(event.target.value)} placeholder="例如：在主页面增加“工作流”Tab，并新增一个空状态页面；保持现有导航风格，同时补充对应测试。" />
           <div className="coding-actions"><button className="primary-button" onClick={startCoding} disabled={streaming || applying}>{streaming ? <><span className="spinner" />AI 正在编码…</> : '开始生成代码'}<span>↗</span></button>{streaming && <button className="secondary-button" onClick={stopCoding}>停止</button>}</div>
           {error && <div className="notice" role="status"><span>ⓘ</span>{error}</div>}
-          {applied.length > 0 && <div className="connection-success"><span>✓</span><div><b>本地修改已应用</b><small>{applied.join('、')}</small></div></div>}
+          {applied.length > 0 && (remoteTarget && remotePush ? <div className="connection-success"><span>✓</span><div><b>已推送到新分支 {remotePush.branch}</b><small>{applied.join('、')}</small></div>{remotePush.branchUrl && <a href={remotePush.branchUrl} target="_blank" rel="noreferrer">查看分支</a>}</div> : <div className="connection-success"><span>✓</span><div><b>本地修改已应用</b><small>{applied.join('、')}</small></div></div>)}
           <div className="privacy-note"><span>⌑</span>DeepSeek 密钥仅在服务端读取。任务和项目摘要会发送模型服务；本地源码不会自动上传。</div>
         </Card>
 
@@ -172,8 +188,8 @@ export default function CodeWorkbench({ repositoryPath, repositoryUrl, repositor
       </div>
 
       {preview.length > 0 && <Card className="live-diff-section card" role="region" aria-label="文件差异预览">
-        <div className="document-top diff-header"><div className="doc-title"><div className="heading-icon input-icon">±</div><div><h2>文件差异预览</h2><p>{preview.length} 个文件 · 逐项审核后才会写入</p></div></div><div className="diff-actions"><span className={canApply ? 'write-enabled' : 'write-disabled'}>{canApply ? '本地写入已启用' : '只读预览'}</span><button className="continue-button" onClick={applyReviewedChanges} disabled={!canApply || applying || applied.length > 0}>{applying ? '正在应用…' : applied.length ? '已应用' : '确认应用修改'}</button></div></div>
-        {!canApply && <div className="repository-help diff-help">当前只生成差异预览。若在可信的本地开发环境操作，可设置 ENABLE_CODE_WRITES=true 并重启服务后再应用。</div>}
+        <div className="document-top diff-header"><div className="doc-title"><div className="heading-icon input-icon">±</div><div><h2>文件差异预览</h2><p>{preview.length} 个文件 · 逐项审核后才会写入</p></div></div><div className="diff-actions"><span className={canApply ? 'write-enabled' : 'write-disabled'}>{canApply ? remoteTarget ? '远程分支推送已启用' : '本地写入已启用' : remoteTarget ? 'GitHub 只读预览' : '只读预览'}</span><button className="continue-button" onClick={applyReviewedChanges} disabled={!canApply || applying || applied.length > 0}>{applying ? (remoteTarget ? '正在推送…' : '正在应用…') : applied.length ? (remoteTarget ? '已推送' : '已应用') : remoteTarget ? '确认并推送到新分支' : '确认应用修改'}</button></div></div>
+        {!canApply && <div className="repository-help diff-help">{remoteTarget ? '当前为远程只读预览。可信服务端需设置 ENABLE_GITHUB_REPOSITORY_WRITES=true，并配置具有 Contents 读写权限且可推送到该仓库的 GITHUB_TOKEN。' : '当前只生成差异预览。若在可信的本地开发环境操作，可设置 ENABLE_CODE_WRITES=true 并重启服务后再应用。'}</div>}
         <div className="diff-files">{preview.map((file) => <article className="diff-file" key={file.path}><div className="diff-file-header"><div><b>{file.path}</b><small>{file.isNew ? '新增文件' : '修改文件'} · {file.reason}</small></div><span>{file.isNew ? 'ADD' : 'EDIT'}</span></div><pre>{file.diff.split('\n').map((line, index) => <span key={`${file.path}-${index}`} className={line.startsWith('+') && !line.startsWith('+++') ? 'diff-add' : line.startsWith('-') && !line.startsWith('---') ? 'diff-remove' : line.startsWith('@@') ? 'diff-hunk' : ''}>{line}{'\n'}</span>)}</pre></article>)}</div>
       </Card>}
     </div>

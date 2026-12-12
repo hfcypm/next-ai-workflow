@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 export const runtime = 'nodejs';
 export const maxDuration = 180;
 
-type CodingRequest = { task?: string; repositorySummary?: string; repositoryPath?: string };
+type CodingRequest = { task?: string; repositorySummary?: string; repositoryPath?: string; repositoryUrl?: string };
 type ProviderChunk = { choices?: Array<{ delta?: { content?: string | null } }> };
 
 function sse(controller: ReadableStreamDefaultController<Uint8Array>, value: unknown) {
@@ -21,8 +21,9 @@ export async function POST(request: NextRequest) {
   const task = typeof body.task === 'string' ? body.task.trim().slice(0, 6000) : '';
   const repositorySummary = typeof body.repositorySummary === 'string' ? body.repositorySummary.slice(0, 25_000) : '';
   const repositoryPath = typeof body.repositoryPath === 'string' ? body.repositoryPath.trim().slice(0, 1000) : '';
+  const repositoryUrl = typeof body.repositoryUrl === 'string' ? body.repositoryUrl.trim().slice(0, 500) : '';
   if (!task) return NextResponse.json({ error: '请描述要实现的代码改动。' }, { status: 400 });
-  if (!repositoryPath) return NextResponse.json({ error: '先在本地项目理解阶段配置可写工作区路径。GitHub 远程连接目前为只读。' }, { status: 400 });
+  if (!repositoryPath && !repositoryUrl) return NextResponse.json({ error: '请连接 GitHub 仓库或填写服务器上的本地项目路径。' }, { status: 400 });
   if (!repositorySummary) return NextResponse.json({ error: '请先扫描或连接项目，生成项目理解摘要。' }, { status: 400 });
 
   const apiKey = process.env.DEEPSEEK_API_KEY;
@@ -50,7 +51,7 @@ export async function POST(request: NextRequest) {
           },
           {
             role: 'user',
-            content: `项目服务器路径（仅作工作区标识）：${repositoryPath}\n\n项目摘要：\n${repositorySummary}\n\n本次修改需求：\n${task}\n\n请基于摘要提出最小必要文件变更。保留未涉及代码，content 必须包含每个修改文件的完整新内容。`,
+            content: `项目目标：${repositoryUrl ? '已连接的 GitHub 远程仓库（候选修改将预览并推送至新分支）' : `服务器本地工作区 ${repositoryPath}`}\n\n项目摘要：\n${repositorySummary}\n\n本次修改需求：\n${task}\n\n请基于摘要提出最小必要文件变更。保留未涉及代码，content 必须包含每个修改文件的完整新内容。`,
           },
         ],
       }),
