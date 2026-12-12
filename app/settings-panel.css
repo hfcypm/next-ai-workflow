@@ -1,0 +1,33 @@
+/* Preferences menu shared across all screens. */
+.settings-trigger{height:34px;padding-inline:11px;font-size:var(--fs-11,11px);border-radius:9px;gap:7px}
+.settings-trigger svg{width:15px;height:15px}
+.settings-backdrop{position:fixed;inset:0;z-index:20;display:grid;place-items:center;padding:18px;background:rgb(12 13 16 / .54);backdrop-filter:blur(6px)}
+.settings-dialog{width:min(100%,520px);max-height:min(92vh,850px);overflow:auto;padding:24px;background:var(--card);color:var(--foreground);border:1px solid var(--border);border-radius:18px;box-shadow:0 28px 100px rgb(0 0 0 / .24)}
+.settings-header{display:flex;justify-content:space-between;align-items:flex-start;gap:20px;padding-bottom:20px;border-bottom:1px solid var(--border)}
+.settings-kicker{margin-bottom:5px;color:var(--muted-foreground);font-size:var(--fs-9,9px);font-weight:700;letter-spacing:.14em}
+.settings-header h2{margin:0;color:var(--foreground);font-size:var(--fs-20,20px);letter-spacing:-.035em}
+.settings-header p,.settings-section>p{margin:5px 0 0;color:var(--muted-foreground);font-size:var(--fs-11,11px);line-height:1.55}
+.settings-close{width:32px;height:32px;border:1px solid var(--border);border-radius:9px;background:var(--card);color:var(--muted-foreground);font-size:20px;line-height:1}
+.settings-section{min-width:0;margin:0;padding:18px 0 0;border:0}
+.settings-section legend{padding:0;color:var(--foreground);font-size:var(--fs-13,13px);font-weight:650}
+.settings-section>p{margin:3px 0 11px}
+.settings-mode-options{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.settings-mode,.settings-font{display:flex;align-items:center;gap:10px;min-width:0;padding:11px 12px;border:1px solid var(--border);border-radius:11px;background:var(--card);color:var(--foreground);text-align:left;transition:border-color .15s ease,background .15s ease}
+.settings-mode:hover,.settings-font:hover,.settings-skin:hover{background:color-mix(in srgb,var(--primary) 5%,var(--card))}
+.settings-mode.selected,.settings-font.selected,.settings-skin.selected{border-color:var(--primary);box-shadow:0 0 0 1px color-mix(in srgb,var(--primary) 40%,transparent)}
+.settings-mode>svg:first-child{width:18px;height:18px;color:var(--primary)}
+.settings-mode>span,.skin-copy{display:grid;gap:2px;min-width:0}
+.settings-mode b,.skin-copy b{font-size:var(--fs-11,11px);font-weight:600}
+.settings-mode small,.skin-copy small{color:var(--muted-foreground);font-size:var(--fs-9,9px)}
+.settings-check{width:15px;height:15px;margin-left:auto;color:var(--primary);flex:none}
+.settings-skins{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.settings-skin{display:flex;align-items:center;gap:10px;min-width:0;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:var(--card);color:var(--foreground);text-align:left}
+.skin-swatch{display:grid;place-items:center;width:25px;height:25px;flex:none;border-radius:8px;background:var(--swatch);color:#fff}
+.skin-swatch svg{width:14px;height:14px}.skin-copy{flex:1}.settings-font-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.settings-font{justify-content:center;min-height:48px;padding:8px;font-size:var(--fs-11,11px)}
+.font-sample{color:var(--primary);font-weight:700;line-height:1}.font-sample.small{font-size:var(--fs-12,12px)}.font-sample.medium{font-size:var(--fs-16,16px)}.font-sample.large{font-size:var(--fs-20,20px)}
+.settings-footer{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:20px;padding-top:15px;border-top:1px solid var(--border)}
+.settings-footer>span{color:var(--muted-foreground);font-size:var(--fs-10,10px)}
+.settings-footer .continue-button{min-width:92px}
+@media(max-width:520px){.settings-dialog{padding:19px;border-radius:15px}.settings-skins{grid-template-columns:1fr}.settings-mode-options{gap:7px}.settings-mode{padding:10px 9px}.settings-mode b{font-size:var(--fs-10,10px)}}
+.dark .settings-close{background:#222328;color:#c7c7cc}.dark .settings-mode,.dark .settings-font,.dark .settings-skin{background:var(--card);color:var(--foreground)}
