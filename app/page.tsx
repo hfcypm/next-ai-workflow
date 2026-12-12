@@ -267,6 +267,7 @@ export default function Home() {
   }
 
   function approveAndContinue() {
+    const finalStage = activeIndex === stages.length - 1;
     updateWorkflow((previous) => ({
       ...previous,
       current: Math.min(activeIndex + 1, stages.length - 1),
@@ -274,6 +275,7 @@ export default function Home() {
     }));
     setShowConfirm(false);
     setTab('write');
+    setMainTab(finalStage ? 'coding' : 'workflow');
   }
 
   function downloadMarkdown() {
@@ -373,12 +375,12 @@ export default function Home() {
             </section>
           </div>
 
-          <div className="bottom-bar"><div className="bottom-hint"><span>✦</span>{activeState.approved ? '本阶段已确认。可以回看已完成内容。' : '确认前请检查文档内容，确认后将进入下一阶段。'}</div><div className="bottom-buttons"><button className="secondary-button" onClick={downloadMarkdown} disabled={!activeState.markdown}>下载 MD</button>{activeIndex > 0 && <button className="secondary-button" onClick={() => updateWorkflow((value) => ({ ...value, current: activeIndex - 1 }))}>上一步</button>}<button className="continue-button" onClick={() => activeState.markdown.trim() ? setShowConfirm(true) : setNotice('请先生成或填写阶段文档，再确认继续。')} disabled={activeIndex === stages.length - 1 && activeState.approved}>{activeIndex === stages.length - 1 ? (activeState.approved ? '工作流已完成 ✓' : '确认完成') : <>确认并进入下一步 <span>→</span></>}</button></div></div>
+          <div className="bottom-bar"><div className="bottom-hint"><span>✦</span>{activeIndex === stages.length - 1 && !activeState.approved ? '确认编码计划后会打开 AI 编码工作台；不会自动生成或写入文件。' : activeState.approved ? '本阶段已确认。可以回看已完成内容。' : '确认前请检查文档内容，确认后将进入下一阶段。'}</div><div className="bottom-buttons"><button className="secondary-button" onClick={downloadMarkdown} disabled={!activeState.markdown}>下载 MD</button>{activeIndex > 0 && <button className="secondary-button" onClick={() => updateWorkflow((value) => ({ ...value, current: activeIndex - 1 }))}>上一步</button>}{activeIndex === stages.length - 1 && activeState.approved ? <button className="continue-button" onClick={() => setMainTab('coding')}>打开 AI 编码 <span>→</span></button> : <button className="continue-button" onClick={() => activeState.markdown.trim() ? setShowConfirm(true) : setNotice('请先生成或填写阶段文档，再确认继续。')}>{activeIndex === stages.length - 1 ? '确认并进入 AI 编码' : <>确认并进入下一步 <span>→</span></>}</button>}</div></div>
           <div className="roadmap-note"><span>⌁</span><div><b>当前版本说明</b><p>支持多工作流、本地自动保存、JSON 备份、GitHub 只读扫描和审核式 AI 编码。账号云同步、Figma 深度接入与自动执行代码仍待后续开发。</p></div></div>
         </div> : mainTab === 'test' ? <RepositoryTestPanel existingUrl={saved.repositoryUrl} existingSummary={saved.repoSummary} onUseRepository={applyRepository} /> : <CodeWorkbench repositoryPath={saved.repositoryPath} repositoryUrl={saved.repositoryUrl} repositorySummary={saved.repoSummary} onRepositoryPathChange={(repositoryPath) => updateWorkflow((previous) => ({ ...previous, repositoryPath }))} />}
       </section>
 
-      {showConfirm && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowConfirm(false); }}><section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><div className="modal-icon">✓</div><button className="modal-close" onClick={() => setShowConfirm(false)} aria-label="关闭">×</button><div className="modal-eyebrow">阶段确认</div><h2 id="confirm-title">确认进入下一步？</h2><p>确认后，<b>{activeStage.title}</b>将标记为已完成。你仍然可以随时返回查看和修改文档。</p><div className="confirm-file"><span>▤</span><div><b>{activeStage.id}.md</b><small>{activeState.markdown.length} 字符 · Markdown 文档</small></div><span className="checkmark">✓</span></div><div className="modal-actions"><button className="secondary-button" onClick={() => setShowConfirm(false)}>再检查一下</button><button className="continue-button" onClick={approveAndContinue}>{activeIndex === stages.length - 1 ? '确认完成' : '确认并继续'} <span>→</span></button></div></section></div>}
+      {showConfirm && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowConfirm(false); }}><section className="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title"><div className="modal-icon">✓</div><button className="modal-close" onClick={() => setShowConfirm(false)} aria-label="关闭">×</button><div className="modal-eyebrow">阶段确认</div><h2 id="confirm-title">{activeIndex === stages.length - 1 ? '确认计划并进入 AI 编码？' : '确认进入下一步？'}</h2><p>确认后，<b>{activeStage.title}</b>将标记为已完成。{activeIndex === stages.length - 1 ? '随后会打开 AI 编码工作台；你仍需手动开始生成，文件不会自动修改。' : '你仍然可以随时返回查看和修改文档。'}</p><div className="confirm-file"><span>▤</span><div><b>{activeStage.id}.md</b><small>{activeState.markdown.length} 字符 · Markdown 文档</small></div><span className="checkmark">✓</span></div><div className="modal-actions"><button className="secondary-button" onClick={() => setShowConfirm(false)}>再检查一下</button><button className="continue-button" onClick={approveAndContinue}>{activeIndex === stages.length - 1 ? '确认并进入 AI 编码' : '确认并继续'} <span>→</span></button></div></section></div>}
     </main>
   );
 }
